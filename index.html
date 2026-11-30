@@ -138,7 +138,6 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;touch-
 .hidden{display:none!important}
 .label,.dots,.subj,.today,.date{transition:opacity .6s}
 .idle .top,.idle .controls,.idle .label,.idle .dots,.idle .subj,.idle .today,.idle .date{opacity:0;pointer-events:none}
-.idle{cursor:none}
 
 /* settings sheet */
 .scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity .3s;z-index:20}
@@ -623,6 +622,17 @@ function poke(){
   if (S.autoHide && !document.body.dataset.sheet && !(S.mode === 'pomo' && !P.running)) idleT = setTimeout(() => $('app').classList.add('idle'), 5000);
 }
 ['pointerdown','keydown'].forEach(ev => addEventListener(ev, poke, {passive:true}));
+// on a computer, moving the mouse also brings the controls back
+addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && (Math.abs(e.movementX) + Math.abs(e.movementY) > 2)) poke(); }, {passive:true});
+// mouse/trackpad: any real movement shows the controls again (desktop / installed Chrome app)
+let lastMove = 0, mx = -1, my = -1;
+addEventListener('pointermove', e => {
+  if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
+  if (Math.abs(e.clientX - mx) + Math.abs(e.clientY - my) < 4) return; // ignore jitter
+  mx = e.clientX; my = e.clientY;
+  const n = Date.now(); if (n - lastMove < 250) return; lastMove = n; poke();
+}, {passive:true});
+addEventListener('wheel', poke, {passive:true});
 
 // toast
 let toastT = null;
