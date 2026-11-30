@@ -248,6 +248,11 @@ body[data-sheet="subj"] #subjModal, body[data-sheet="note"] #noteModal, body[dat
 .syncbar .st b{color:#f2efe8;display:block;font-size:15px}
 .syncbar button{min-height:40px;padding:0 16px;border-radius:999px;background:rgba(255,255,255,.1);font-weight:700;font-size:14px;flex:none}
 .syncbar button.pri{background:var(--accent);color:#111}
+.sounds{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:8px 0 4px}
+.sounds button{min-height:46px;border-radius:12px;background:rgba(255,255,255,.07);font-weight:600;font-size:15px;display:flex;align-items:center;justify-content:space-between;padding:0 14px}
+.sounds button.on{background:var(--accent);color:#111}
+.sounds button i{font-style:normal;opacity:.6;font-size:13px}
+#vol{width:170px;accent-color:var(--accent);height:30px}
 .danger{margin-top:22px;width:100%;min-height:48px;border-radius:14px;background:rgba(255,77,94,.12);color:#ff6b78;font-weight:700}
 .toast{position:fixed;left:50%;top:calc(var(--safe-t) + 24px);transform:translate(-50%,calc(-100% - 40px - var(--safe-t)));background:var(--ink);color:var(--bg);padding:14px 22px;border-radius:999px;font-weight:700;font-size:17px;z-index:30;transition:transform .45s cubic-bezier(.2,.8,.2,1.2);box-shadow:0 12px 40px rgba(0,0,0,.4)}
 .toast.show{transform:translate(-50%,0)}
@@ -311,7 +316,9 @@ body[data-sheet="subj"] #subjModal, body[data-sheet="note"] #noteModal, body[dat
   <div class="row">Sessions before long break<div class="step" data-k="rounds" data-min="2" data-max="8" data-unit=""><button>−</button><output></output><button>+</button></div></div>
   <div class="row">Auto-start breaks<button class="tog" data-k="autoBreak"></button></div>
   <div class="row">Auto-start focus<button class="tog" data-k="autoFocus"></button></div>
-  <div class="row">Chime<button class="tog" data-k="sound"></button></div>
+  <div class="row">Sound when timer ends<button class="tog" data-k="sound"></button></div>
+  <div class="sounds" id="sounds"></div>
+  <div class="row">Volume<input type="range" id="vol" min="10" max="100" step="5"></div>
 
   <div class="row">Ask for notes after a session<button class="tog" data-k="askNotes"></button></div>
 
@@ -384,7 +391,7 @@ body[data-sheet="subj"] #subjModal, body[data-sheet="note"] #noteModal, body[dat
 <script>
 (() => {
 const $ = id => document.getElementById(id);
-const DEF = {focus:25, short:5, long:15, rounds:4, autoBreak:true, autoFocus:false, sound:true, h24:false, secs:true, autoHide:true, theme:'amber', mode:'clock', goal:120, subject:'', subjects:[], exams:{}, askNotes:true, metaM:0};
+const DEF = {focus:25, short:5, long:15, rounds:4, autoBreak:true, autoFocus:false, sound:true, h24:false, secs:true, autoHide:true, theme:'amber', mode:'clock', goal:120, soundType:'chime', volume:80, subject:'', subjects:[], exams:{}, askNotes:true, metaM:0};
 const THEMES = {night:'#ffcc1a', amber:'#ff8a3d', ice:'#6cc4ff', mint:'#4fd1a5', crimson:'#ff4d5e', mono:'#e8e4da', paper:'#ece8df'};
 let S = {...DEF};
 try { Object.assign(S, JSON.parse(localStorage.getItem('flip.settings') || '{}')); } catch(e){}
@@ -454,16 +461,63 @@ addEventListener('resize', size); addEventListener('orientationchange', () => se
 /* ---------- audio (unlocked on first tap for iOS) ---------- */
 let actx = null;
 function unlockAudio(){ if (!actx){ try { actx = new (window.AudioContext||window.webkitAudioContext)(); } catch(e){} } if (actx && actx.state === 'suspended') actx.resume(); }
-function chime(kind){
-  if (!S.sound || !actx) return;
-  const notes = kind === 'focus' ? [659.25, 783.99, 1046.5] : [1046.5, 783.99, 659.25];
-  const t0 = actx.currentTime + .05;
-  for (let rep=0; rep<2; rep++) notes.forEach((f,i) => {
-    const t = t0 + rep*1.1 + i*.22, o = actx.createOscillator(), g = actx.createGain();
-    o.type = 'sine'; o.frequency.value = f;
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.35, t+.02); g.gain.exponentialRampToValueAtTime(.0001, t+1.2);
-    o.connect(g).connect(actx.destination); o.start(t); o.stop(t+1.3);
+/* ---------- sounds (synthesized, no files needed) ---------- */
+const SOUNDS = {chime:'Chime', bell:'Bell', marimba:'Marimba', digital:'Digital alarm', gong:'Gong', zen:'Zen bowl', levelup:'Level up'};
+function tone(out, t, f, dur, {type='sine', vol=.35, attack=.01, partials=null} = {}){
+  const nodes = [];
+  (partials || [[1,1]]).forEach(([mult, amp]) => {
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type; o.frequency.value = f * mult;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol * amp, t + attack); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    o.connect(g).connect(out); o.start(t); o.stop(t + dur + .05); nodes.push(o);
   });
+  return nodes;
+}
+function playSound(name, kind, at){
+  if (!actx) return [];
+  const t0 = Math.max(at ?? actx.currentTime, actx.currentTime) + .03, up = kind !== 'break';
+  const out = actx.createGain(); out.gain.value = Math.pow((S.volume ?? 80) / 100, 1.6); out.connect(actx.destination);
+  let n = [];
+  const seq = (notes, step, fn) => notes.forEach((f,i) => n = n.concat(fn(t0 + i*step, f, i)));
+  switch (name){
+    case 'bell':
+      for (let r=0;r<3;r++) n = n.concat(tone(out, t0 + r*1.4, up ? 880 : 659.25, 2.6, {vol:.3, attack:.004, partials:[[1,1],[2.01,.5],[3.02,.28],[4.17,.16],[5.43,.08]]}));
+      break;
+    case 'marimba': {
+      const m = up ? [523.25,659.25,783.99,1046.5,783.99,1046.5] : [1046.5,783.99,659.25,523.25,659.25,523.25];
+      for (let r=0;r<2;r++) m.forEach((f,i) => n = n.concat(tone(out, t0 + r*1.5 + i*.16, f, .55, {vol:.4, attack:.003, partials:[[1,1],[4,.12],[9.2,.04]]})));
+      break; }
+    case 'digital':
+      for (let g=0; g<3; g++) for (let k=0;k<4;k++) n = n.concat(tone(out, t0 + g*1 + k*.13, up ? 1760 : 1320, .09, {type:'square', vol:.12, attack:.002}));
+      break;
+    case 'gong':
+      n = n.concat(tone(out, t0, up ? 98 : 82.4, 6, {vol:.5, attack:.02, partials:[[1,1],[1.48,.6],[2.01,.45],[2.76,.3],[3.4,.2],[4.7,.1]]}));
+      break;
+    case 'zen':
+      for (let r=0;r<2;r++) n = n.concat(tone(out, t0 + r*3, up ? 528 : 432, 4.5, {vol:.32, attack:.08, partials:[[1,1],[2.71,.25],[5.1,.08]]}));
+      break;
+    case 'levelup':
+      seq(up ? [523.25,659.25,783.99,1046.5,1318.5,1568] : [1568,1318.5,1046.5,783.99,659.25,523.25], .075, (t,f) => tone(out, t, f, .18, {type:'square', vol:.09, attack:.003}));
+      n = n.concat(tone(out, t0 + .5, up ? 2093 : 523.25, .7, {type:'triangle', vol:.25, attack:.005}));
+      break;
+    default: { // chime
+      const notes = up ? [659.25, 783.99, 1046.5] : [1046.5, 783.99, 659.25];
+      for (let r=0;r<2;r++) notes.forEach((f,i) => n = n.concat(tone(out, t0 + r*1.1 + i*.22, f, 1.2, {vol:.35, attack:.02})));
+    }
+  }
+  return n;
+}
+function chime(kind){ if (S.sound && actx) playSound(S.soundType || 'chime', kind); }
+
+/* pre-schedule the end sound on the audio clock, so it plays on time even when the window is in the background */
+let pendingNodes = [], scheduledEnd = 0;
+function cancelEndSound(){ pendingNodes.forEach(o => { try { o.stop(); } catch(e){} }); pendingNodes = []; scheduledEnd = 0; }
+function scheduleEndSound(){
+  cancelEndSound();
+  if (!S.sound || !actx || !P.running || actx.state !== 'running') return;
+  const delay = (P.endAt - Date.now()) / 1000; if (delay < .2) return;
+  pendingNodes = playSound(S.soundType || 'chime', P.phase === 'focus' ? 'focus' : 'break', actx.currentTime + delay);
+  scheduledEnd = P.endAt;
 }
 
 /* ---------- wake lock ---------- */
@@ -505,20 +559,21 @@ const dayKey = t => { const d = new Date(t); return d.getFullYear()+'-'+(d.getMo
 const fmt = sec => { const m = Math.round(sec/60); if (m < 60) return m + 'm'; const h = Math.floor(m/60), r = m % 60; return h + 'h' + (r ? ' ' + r + 'm' : ''); };
 function secsOn(key){ let t = LOG.reduce((a,e) => a + (dayKey(e.t) === key ? e.s : 0), 0); if (key === dayKey(Date.now())) t += Math.floor(focusElapsed()/1000); return t; }
 
-function start(){ unlockAudio(); if (P.running) return; P.running = true; P.endAt = Date.now() + P.remain; if (!wantAwake) setAwake(true, true); savePomo(); render(); poke(); }
-function pause(){ if (!P.running) return; P.remain = remaining(); P.running = false; savePomo(); render(); poke(); }
-function reset(){ if (P.phase === 'focus') logFocus(); P.running = false; P.remain = dur(P.phase); savePomo(); render(); poke(); }
+function start(){ unlockAudio(); if (P.running) return; P.running = true; P.endAt = Date.now() + P.remain; if (!wantAwake) setAwake(true, true); savePomo(); render(); poke(); setTimeout(scheduleEndSound, 60); }
+function pause(){ if (!P.running) return; cancelEndSound(); P.remain = remaining(); P.running = false; savePomo(); render(); poke(); }
+function reset(){ cancelEndSound(); if (P.phase === 'focus') logFocus(); P.running = false; P.remain = dur(P.phase); savePomo(); render(); poke(); }
 function nextPhase(finished){
+  const endedOnTime = scheduledEnd && Math.abs(scheduledEnd - Date.now()) < 2500; if (!endedOnTime) cancelEndSound(); pendingNodes = []; scheduledEnd = 0;
   if (P.phase === 'focus'){ logFocus(); if (finished) P.done++; P.phase = (P.done>0 && P.done % S.rounds === 0) ? 'long' : 'short'; }
   else { if (P.phase === 'long') P.done = 0; P.phase = 'focus'; }
   P.remain = dur(P.phase); P.sessDur = dur(P.phase); P.running = false;
   const auto = P.phase === 'focus' ? S.autoFocus : S.autoBreak;
-  if (auto){ P.running = true; P.endAt = Date.now() + P.remain; }
+  if (auto){ P.running = true; P.endAt = Date.now() + P.remain; setTimeout(scheduleEndSound, 60); }
   savePomo();
 }
 function complete(){
-  const was = P.phase; nextPhase(true);
-  chime(was === 'focus' ? 'focus' : 'break');
+  const was = P.phase, pre = scheduledEnd && Math.abs(scheduledEnd - P.endAt) < 50; nextPhase(true);
+  if (!pre) chime(was === 'focus' ? 'focus' : 'break');
   toast(was === 'focus' ? (P.phase==='long' ? 'Great work — take a long break' : 'Focus done — take a break') : 'Break over — back to focus');
   if (S.mode !== 'pomo') setMode('pomo');
   render(); poke();
@@ -770,7 +825,7 @@ const SB_URL = 'https://qwhdrdbryslzpjoewvli.supabase.co', SB_KEY = 'sb_publisha
 const APP_URL = location.origin + location.pathname;
 let sb = null, user = null, syncState = 'off', lastSync = 0, inSync = false, syncAgain = false, syncT = null;
 function scheduleSync(ms=1500){ if (!user) return; clearTimeout(syncT); syncT = setTimeout(sync, ms); }
-const POMO_KEYS = ['focus','short','long','rounds','autoBreak','autoFocus','sound','askNotes'];
+const POMO_KEYS = ['focus','short','long','rounds','autoBreak','autoFocus','sound','soundType','volume','askNotes'];
 function localData(){ const pomo = {}; POMO_KEYS.forEach(k => pomo[k] = S[k]); return { log: LOG, del: DEL, meta: { subjects: S.subjects, exams: S.exams, goal: S.goal, pomo, m: S.metaM || 0 } }; }
 function merge(a, b){
   const del = {...(a.del||{})}; Object.entries(b.del||{}).forEach(([k,v]) => { del[k] = Math.max(del[k]||0, v); });
@@ -864,6 +919,8 @@ $('subjInput').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.prev
 function syncSettingsUI(){
   document.querySelectorAll('.step').forEach(st => { const k = st.dataset.k; st.querySelector('output').textContent = k === 'goal' ? fmt(S[k]*60) : S[k] + (st.dataset.unit === '' ? '' : ' min'); });
   document.querySelectorAll('.tog').forEach(t => t.classList.toggle('on', !!S[t.dataset.k]));
+  document.querySelectorAll('#sounds button').forEach(b => b.classList.toggle('on', b.dataset.s === (S.soundType || 'chime')));
+  $('vol').value = S.volume ?? 80; $('sounds').style.opacity = $('vol').style.opacity = S.sound ? 1 : .4;
   document.querySelectorAll('#themes button').forEach(b => b.classList.toggle('on', b.dataset.t === S.theme));
   document.body.dataset.theme = S.theme;
   document.querySelector('meta[name=theme-color]').content = S.theme === 'paper' ? '#ece8df' : S.theme === 'night' ? '#05060a' : '#0b0b0e';
@@ -885,7 +942,7 @@ document.querySelectorAll('.step').forEach(st => {
     ['pointerup','pointerleave','pointercancel'].forEach(ev => btn.addEventListener(ev, stop));
   });
 });
-document.querySelectorAll('.tog').forEach(t => t.onclick = () => { S[t.dataset.k] = !S[t.dataset.k]; save(); if (POMO_KEYS.includes(t.dataset.k)) markMeta(); syncSettingsUI(); layoutKey=''; render(false); });
+document.querySelectorAll('.tog').forEach(t => t.onclick = () => { S[t.dataset.k] = !S[t.dataset.k]; save(); if (POMO_KEYS.includes(t.dataset.k)) markMeta(); if (t.dataset.k === 'sound'){ unlockAudio(); S.sound ? scheduleEndSound() : cancelEndSound(); } syncSettingsUI(); layoutKey=''; render(false); });
 Object.entries(THEMES).forEach(([name, col]) => {
   const b = document.createElement('button'); b.dataset.t = name; b.title = name; b.style.background = 'rgba(255,255,255,.08)';
   b.innerHTML = `<span style="background:${name==='night' ? 'linear-gradient(135deg,#ffcc1a 50%,#05060a 50%)' : name==='paper' ? 'linear-gradient(135deg,#ece8df 50%,#d9622b 50%)' : `linear-gradient(135deg,${col} 50%,#1c1c22 50%)`}"></span>`;
@@ -912,6 +969,13 @@ document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastT
 // offline support
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 
+Object.entries(SOUNDS).forEach(([k, label]) => {
+  const b = document.createElement('button'); b.dataset.s = k; b.innerHTML = `${label}<i>▶</i>`;
+  b.onclick = () => { unlockAudio(); S.soundType = k; S.sound = true; save(); markMeta(); syncSettingsUI(); playSound(k, 'focus'); if (P.running) scheduleEndSound(); };
+  $('sounds').appendChild(b);
+});
+$('vol').addEventListener('input', e => { S.volume = +e.target.value; save(); });
+$('vol').addEventListener('change', () => { unlockAudio(); markMeta(); playSound(S.soundType || 'chime', 'focus'); if (P.running) scheduleEndSound(); });
 syncSettingsUI(); render(false); poke();
 })();
 </script>
