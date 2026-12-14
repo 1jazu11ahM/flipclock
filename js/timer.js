@@ -24,6 +24,7 @@ function start() {
   P.lastActive = Date.now();
   P.endAt = Date.now() + P.remain;
   if (!wantAwake) setAwake(true, true);
+  playStartSound(P.phase === 'focus' ? 'focus' : 'break');
   savePomo();
   render();
   poke();
@@ -49,12 +50,12 @@ function reset() {
   render();
   poke();
 }
-function nextPhase(finished) {
+function nextPhase(finished, keepSound) {
   P.lastActive = Date.now();
-  const endedOnTime = scheduledEnd && Math.abs(scheduledEnd - Date.now()) < 2500;
-  if (!endedOnTime) cancelEndSound();
+  if (!keepSound) cancelEndSound();
   pendingNodes = [];
   scheduledEnd = 0;
+  scheduledAt = 0;
   if (P.phase === 'focus') {
     logFocus();
     if (finished) P.done++;
@@ -76,9 +77,9 @@ function nextPhase(finished) {
 }
 function complete() {
   const was = P.phase,
-    pre = scheduledEnd && Math.abs(scheduledEnd - P.endAt) < 50;
-  nextPhase(true);
-  if (!pre) chime(was === 'focus' ? 'focus' : 'break');
+    pre = scheduledEnd === P.endAt && endSoundOnTime(); // the scheduled sound is playing right now
+  nextPhase(true, pre);
+  if (!pre) chime(was === 'focus' ? 'focus' : 'break'); // it slipped or never got scheduled: play it now
   toast(
     was === 'focus'
       ? P.phase === 'long'

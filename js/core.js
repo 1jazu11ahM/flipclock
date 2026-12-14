@@ -10,6 +10,7 @@ const DEF = {
   autoBreak: true,
   autoFocus: false,
   sound: true,
+  startSound: true,
   h24: false,
   secs: true,
   autoHide: true,

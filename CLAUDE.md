@@ -41,7 +41,7 @@ GitHub Pages serves `main` at https://1jazu11ahm.github.io/flipclock/ a minute o
   |---|---|
   | `core.js` | `$`, settings `S` (defaults in `DEF`, saved as `flip.settings`), `THEMES`, date/format helpers (`fmt`, `dayKey`, `two`, `esc`), `toast()` |
   | `flip.js` | flip cards: `makeCard`, `setCard` (the flip animation), `buildLayout`, `size()` (fits cards to the screen) |
-  | `sound.js` | audio unlock, the 7 end sounds (`SOUNDS`, `playSound`), `scheduleEndSound()` (plays on time even in a background tab) |
+  | `sound.js` | audio unlock, start sound (`playStartSound`, setting `startSound`), the 7 end sounds (`SOUNDS`, `playSound`), `scheduleEndSound()` (plays on time even in a background tab), `resyncEndSound()` (run every second: re-times the end sound if the audio clock slipped), `endSoundOnTime()` (at 00:00, play now if the scheduled one would be late) |
   | `wake.js` | keep the screen awake (Wake Lock) |
   | `log.js` | study log `LOG` (`flip.log`), deletions `DEL` (`flip.del`), `logFocus()`, `secsOn()`, `markMeta()` |
   | `timer.js` | Pomodoro state `P` (`flip.pomo`), `start/pause/reset/nextPhase/complete`, `freshCycle()` (new cycle after a long gap) |

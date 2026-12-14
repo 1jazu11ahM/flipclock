@@ -1,5 +1,5 @@
 'use strict';
-/* sound.js — Sounds: unlocking audio, the 7 synthesized end sounds, and pre-scheduling the end sound on the audio clock. */
+/* sound.js — Sounds: unlocking audio, the start sound, the 7 synthesized end sounds, and pre-scheduling the end sound on the audio clock. */
 
 /* ---------- audio (unlocked on first tap for iOS) ---------- */
 let actx = null;
@@ -9,7 +9,8 @@ function unlockAudio() {
       actx = new (window.AudioContext || window.webkitAudioContext)();
     } catch (e) {}
   }
-  if (actx && actx.state === 'suspended') actx.resume();
+  if (actx && actx.state !== 'running' && actx.state !== 'closed') actx.resume().catch(() => {});
+  if (actx && !actx.onstatechange) actx.onstatechange = () => actx.state === 'running' && resyncEndSound();
 }
 /* ---------- sounds (synthesized, no files needed) ---------- */
 const SOUNDS = {
@@ -142,12 +143,36 @@ function playSound(name, kind, at) {
   return n;
 }
 function chime(kind) {
-  if (S.sound && actx) playSound(S.soundType || 'chime', kind);
+  if (!S.sound || !actx) return;
+  if (actx.state !== 'running') actx.resume().catch(() => {});
+  playSound(S.soundType || 'chime', kind);
+}
+
+/* short, soft "go" sound when the timer starts (two quick rising notes) */
+function playStartSound(kind) {
+  if (!S.startSound || !actx) return;
+  if (actx.state !== 'running') actx.resume().catch(() => {});
+  const t0 = actx.currentTime + 0.02,
+    out = actx.createGain(),
+    notes = kind === 'focus' ? [587.33, 880] : [523.25, 659.25];
+  out.gain.value = Math.pow((S.volume ?? 80) / 100, 1.6);
+  out.connect(actx.destination);
+  notes.forEach((f, i) =>
+    tone(out, t0 + i * 0.09, f, 0.35, {
+      vol: 0.28,
+      attack: 0.004,
+      partials: [
+        [1, 1],
+        [2, 0.2],
+      ],
+    })
+  );
 }
 
 /* pre-schedule the end sound on the audio clock, so it plays on time even when the window is in the background */
 let pendingNodes = [],
-  scheduledEnd = 0;
+  scheduledEnd = 0, // P.endAt the sound was scheduled for
+  scheduledAt = 0; // audio-clock time it starts at
 function cancelEndSound() {
   pendingNodes.forEach(o => {
     try {
@@ -156,12 +181,29 @@ function cancelEndSound() {
   });
   pendingNodes = [];
   scheduledEnd = 0;
+  scheduledAt = 0;
 }
+// audio-clock time that matches a wall-clock time, minus the speaker delay (Bluetooth adds a lot)
+const audioTimeFor = wall =>
+  actx.currentTime + (wall - Date.now()) / 1000 - (actx.outputLatency || actx.baseLatency || 0);
 function scheduleEndSound() {
   cancelEndSound();
   if (!S.sound || !actx || !P.running || actx.state !== 'running') return;
-  const delay = (P.endAt - Date.now()) / 1000;
-  if (delay < 0.2) return;
-  pendingNodes = playSound(S.soundType || 'chime', P.phase === 'focus' ? 'focus' : 'break', actx.currentTime + delay);
+  if (P.endAt - Date.now() < 200) return;
+  scheduledAt = audioTimeFor(P.endAt) - 0.03; // playSound adds 0.03
+  pendingNodes = playSound(S.soundType || 'chime', P.phase === 'focus' ? 'focus' : 'break', scheduledAt);
   scheduledEnd = P.endAt;
+}
+/* The audio clock is not the wall clock: it stops while the iPad/browser suspends audio and drifts a little.
+   A sound scheduled 25 min ahead can then play late. Check every second and re-schedule if it has slipped. */
+function resyncEndSound() {
+  if (!P.running || !S.sound || !actx) return;
+  if (actx.state !== 'running') return void actx.resume().catch(() => {});
+  if (P.endAt - Date.now() < 1500) return; // too close to move it; complete() decides
+  if (scheduledEnd !== P.endAt || Math.abs(scheduledAt - (audioTimeFor(P.endAt) - 0.03)) > 0.15) scheduleEndSound();
+}
+// at the end: true if the scheduled sound already started or is about to (within 0.25 s)
+function endSoundOnTime() {
+  if (!scheduledEnd || !pendingNodes.length || !actx || actx.state !== 'running') return false;
+  return scheduledAt - actx.currentTime < 0.25;
 }

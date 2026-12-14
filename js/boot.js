@@ -52,6 +52,7 @@ poke();
 // align ticks to the start of each second for crisp flips
 (function tick() {
   loop();
+  resyncEndSound();
   setTimeout(tick, 1000 - (Date.now() % 1000) + 5);
 })();
 setInterval(() => {
@@ -59,4 +60,5 @@ setInterval(() => {
     const r = remaining();
     if (r <= 0) loop();
   }
-}, 250);
+}, 100);
+document.addEventListener('visibilitychange', () => !document.hidden && resyncEndSound());

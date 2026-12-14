@@ -25,6 +25,7 @@ const POMO_KEYS = [
   'autoBreak',
   'autoFocus',
   'sound',
+  'startSound',
   'soundType',
   'volume',
   'askNotes',

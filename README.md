@@ -11,7 +11,8 @@ A flip clock with a Pomodoro study timer and study tracking, made for iPad (also
 - **Fresh cycle:** after a long break (default 1 hour) the next session starts again at Focus 1
 - **Focus view:** while the timer runs, only the clock and progress line stay on screen until you tap or move the mouse
 - **Swipe** left/right to switch between Clock and Pomodoro
-- **7 end sounds** with preview and volume; plays on time even in a background tab
+- **Start sound:** a short "go" sound when you start or resume the timer (Settings → Sound when timer starts)
+- **7 end sounds** with preview and volume; plays right on time, even in a background tab
 - **Study tracking:** subjects, daily goal ring, 7-day chart, streak, recent sessions with notes
 - **Exam countdowns** per subject
 - **Cloud sync** with Supabase (same account as QuizCraft): sessions, notes, subjects, exams, goal and Pomodoro settings

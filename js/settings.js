@@ -70,6 +70,10 @@ document.querySelectorAll('.tog').forEach(
         unlockAudio();
         S.sound ? scheduleEndSound() : cancelEndSound();
       }
+      if (t.dataset.k === 'startSound' && S.startSound) {
+        unlockAudio();
+        playStartSound('focus');
+      }
       syncSettingsUI();
       layoutKey = '';
       render(false);
